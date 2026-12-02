@@ -62,13 +62,24 @@ times in ten minutes, because a fifth restart makes the hook fall back to stock.
 
 ## Why is the web UI off, and is it safe to turn on?
 
-It is off by default and for a private LAN only: no TLS, one shared password. Feeding is not affected whether it is on,
+It is off by default and for a private LAN only: HTTPS with a self-signed certificate (check its fingerprint on the first visit), one shared password. Feeding is not affected whether it is on,
 off or broken. See [web UI](web-ui.md#security-notes).
 
 ## The web UI does not load or rejects my login.
 
-Usual causes are a changed DHCP address, a hostname URL instead of the exact `public_origin`, or a login lock-out of 60
+Usual causes are a changed DHCP address, a host name that is not in `web.allowed_hosts` (answer `421`) or a URL that is not the exact `public_origin`, or a login lock-out of 60
 seconds after five wrong passwords. See [web UI unreachable](troubleshooting.md#the-web-ui-is-not-reachable).
+
+## Home Assistant says online, but I cannot reach the web UI or SSH.
+
+Usually a router Wi-Fi channel or width change; fix the 2.4 GHz channel and power-cycle the feeder. Feeding is not affected. See
+[feeder online but unreachable](troubleshooting.md#home-assistant-shows-the-feeder-online-but-the-web-ui-ssh-and-ping-do-not-reach-it).
+
+## Can I set up Wi-Fi without the vendor app?
+
+Not yet. A setup access point opened by holding button 3 (next to the LED) for about 2 seconds is being worked on. It is compiled out of the
+default build and off unless you enable it, so nothing in a normal install changes. Until then join Wi-Fi in the vendor app
+first. Keys: [`[wifi_setup]`](configuration.md#wifi_setup).
 
 ## Why are entities missing or duplicated in Home Assistant?
 
@@ -79,6 +90,15 @@ Many entities need a config switch, and a changed `device_id` creates a new devi
 
 The logs are designed not to hold keys, password hashes or Wi-Fi credentials, but check before you share, and remove
 addresses and serial numbers. See [asking for help](troubleshooting.md#asking-for-help).
+
+## Can Musca show camera pictures or detect my cat?
+
+Not yet. Musca does not use the vendor camera software, and its own capture driver does not deliver an image yet: the
+sensor and its link run in a test kernel, but no frame reaches memory. The NPU runs test jobs with an open-source driver
+in a test kernel only. Both are experimental. Release builds of `muscad` contain the camera snapshot code and a
+detection child (`[detect]`), but they do nothing unless you add `[camera]` and `[detect]` sections, and there is no image
+source yet. The NPU driver is not loaded by default, and Musca ships no detection model. See
+[architecture](architecture.md#camera-experimental-no-image-yet) and [compatibility](compatibility.md#what-is-not-in-v01).
 
 ## Is this legal and does it void my warranty?
 

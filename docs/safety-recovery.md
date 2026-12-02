@@ -89,6 +89,35 @@ feeder controller when Linux may be powered down, and Musca does not do this yet
 batteries last) is unknown. Keep mains power connected, insert batteries only with mains connected, and never install, update or
 flash while running on battery.
 
+## eFuses, secure boot and what Musca writes
+
+**Musca never burns eFuses, never enables secure boot, and never writes the SPL (`mtd1`), the DDR-init stage (`mtd2`) or the
+stock U-Boot (`mtd3`).** Those changes are irreversible or can leave the board unable to start, so they are outside what
+Musca does, in the installer, the update tools and the advanced flash tools alike. The installer's backup step only
+*reads* `mtd1` and `mtd3` (to keep a copy); nothing in it writes them.
+
+What Musca does write:
+
+| Path | Written by | Notes |
+|---|---|---|
+| `/opt` (hook, binaries, config) | installer, m-package rollout, OTA updater | The normal case. Plain files on the writable volume |
+| `mtd4` (U-Boot, slot B) | advanced flash tool only | Optional, with checksums before and after and a rollback image. Not touched by the installer or the m-package updates |
+| `mtd8` (kernel, slot B) | advanced flash tool only | Same rules. Slot A (`mtd7`) is left as shipped |
+
+The `mtd5`/`mtd6` environment partitions are not written during boot either (see the table above).
+
+**Secure-boot state of the stock unit: not established.** eFuses cannot be read from a flash dump, and Musca does not
+probe them. What is known from analysing the stock images: the SPL is stored unencrypted, and the SPL checks the next stage
+(U-Boot, kernel) with a plain checksum only, not with a signature. Images repacked with a correct checksum are therefore
+accepted by the stock SPL. This says nothing about the BootROM-to-SPL step, which is the only place where a burned
+secure-boot eFuse could matter. That is why the SPL is never rewritten: if secure boot were enabled, a modified SPL would be
+rejected and the board would not start.
+
+What this means for recovery: nothing Musca does depends on or changes the eFuse state, and the stock chain in slot A stays
+as shipped. The recovery steps (hook disable, `/opt` restore, UART console, reflash from your own dump) in
+[Recovery ladder](#recovery-ladder) remain available. If an experiment goes wrong in slot B, the board falls back to slot A.
+Do not try to "fix" a unit by writing the SPL or touching eFuses, in either direction.
+
 ## Recovery ladder
 
 Try in this order.

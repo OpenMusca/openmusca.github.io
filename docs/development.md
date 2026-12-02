@@ -102,7 +102,7 @@ more detail, by `agent/crates/musca/tests/e2e.rs`. The lab is not part of `run-a
 
 | Check | What it does |
 |---|---|
-| `python3 -I tools/docs/check-config-docs.py` | every key of `Config` in `config.rs` needs a row in [configuration.md](configuration.md), with the same default; stale rows fail too |
+| `python3 -I tools/docs/check-config-docs.py` | every key of `Config` in `config.rs` (nested tables too) needs a row or bullet in [configuration.md](configuration.md), with the same default; stale rows fail too |
 | `python3 -I tools/docs/check-links.py` | offline check of relative Markdown links and `#anchors` in `docs/` and the top-level documents |
 | `sh tools/docs/test/run-tests.sh` | tests of both checks against fixtures (including a deliberately undocumented key) |
 

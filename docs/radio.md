@@ -49,7 +49,7 @@ codec = "l16"              # or "opus"
 ```
 
 The stream must be 48 kHz stereo: L16 (big-endian 16 bit, as PipeWire's `module-rtp-sink` sends it) or Opus per RFC
-7587. Sender setup (PipeWire config, ffmpeg and GStreamer one-liners) is in `research/radio-ha.md` in the source tree;
+7587. Any RTP sender that produces this format works (for example PipeWire's `module-rtp-sink`, ffmpeg or GStreamer);
 set the sender's destination to the feeder's IP and `port`. Use a fixed DHCP lease for the feeder so `bind` stays valid.
 
 ### Restart

@@ -43,7 +43,8 @@ returns you to stock.
 ## 4. Optional, one at a time
 
 1. **Web UI** on your LAN: [web-ui.md](web-ui.md).
-2. **SSH key-only, telnet off**, after proving key login survives a reboot ([install guide](install.md#6-optional-steps-each-separately)).
+2. **Your own root password** instead of the public vendor one (the installer does this for you), then **SSH key-only,
+   telnet off**, after proving key login survives a reboot ([install guide](install.md#6-optional-steps-each-separately)).
 3. **Remote feeding** (off by default): dry run first, then one portion, [install guide](install.md#6-optional-steps-each-separately).
 
 ## Going back

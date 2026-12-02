@@ -26,7 +26,9 @@
 ## What is not in v0.1
 
 - No own kernel, bootloader or slot B: not part of this release. Do not follow any page that flashes partitions.
-- No camera, microphone or audio streaming as a supported feature (experimental code exists; keep it off).
+- No camera, microphone or audio streaming as a supported feature (experimental code exists; keep it off). The camera
+  produces no image with Musca yet.
+- No cat detection in practice: `[detect]` exists but is off by default and needs a camera image; the NPU driver is experimental, not loaded by default, and no detection model is shipped.
 - No over-the-air update service: updating means installing a new package ([install](install.md#updating)).
 - No change of the MCU's meal plan, no setting of the MCU clock (`mcu.set_time` is off).
 - No vendor app or cloud. After Musca takes over, the vendor app cannot control the feeder, and you can neither view nor change the MCU meal plan (to change it: uninstall, change it in the app, install again).

@@ -10,7 +10,7 @@ short version.
 
 | Path | For | State |
 |---|---|---|
-| **A. Installer** (`musca-install`) | non-experts | **coming with the installer**; designed, not built yet |
+| **A. Installer** (`musca-install`) | non-experts | **coming with the installer**; phase 1 (read-only `probe` and `backup`) is built and tested offline, not yet on a device; phase 2 (`install` from stock and `finish`) is built and tested offline against a simulated device, not yet on a device |
 | **B. Manual** (this page, from "Prerequisites") | people comfortable with a shell | scripts exist; install, uninstall and web UI tested end to end on a P592 on 20.11.2026 (PASS) |
 
 ### Path A: the installer (coming with the installer)
@@ -24,9 +24,16 @@ the rest, step by step, each step as a dry-run plan first:
 2. It logs in once over stock telnet using the stock telnet password, which is **bundled with the installer**.
 3. `backup` dumps every flash partition and `/opt` to your computer and compares SHA-256 on both ends. The backup stays on
    your machine and is never uploaded.
-4. It creates an SSH key and a random per-device recovery password (shown once, keep it), installs the package, reboots,
-   and verifies (key login, `muscad` healthy, link up, five minutes of uptime, MQTT online).
-5. Optionally it turns telnet off after a key login has survived a reboot.
+4. It creates an SSH key and a random per-device root password of 24 characters. The password goes into a password file
+   only you can read (mode 0600) and is shown once: keep it with the device, it is what telnet asks for after a stock
+   fallback. Only its hash goes to the device (`/opt/musca/ssh/root.hash`). Without a valid password and hash the
+   installer does not install.
+5. It installs the package with `install.sh --require-root-hash` (the device itself refuses, and writes nothing, without a
+   valid hash) and reboots. The SSH host key is created during the install, while the system is fully up. After the first
+   boot the installer reads the fingerprint again, refuses if it changed, and prints it (compare it if your SSH client ever
+   asks), then verifies (key login against that key, `muscad` healthy, link up, five minutes of uptime, MQTT
+   online). The install is finished only when the device has replaced the public vendor password with yours.
+6. Once a key login has survived a reboot it offers to turn telnet off; the default answer is yes.
 
 The installer binary, its checksum and its Ed25519 signature will be published with the release; verifying them will be
 one command per operating system. Until it is released, use path B.
@@ -144,7 +151,12 @@ cd /tmp/m1 && sh install.sh        # the folder created by the tar command above
 ```
 
 `install.sh` verifies the checksums, needs about twice the payload size free on `/opt`, refuses to replace a
-`/opt/system_init.sh` that is not ours, and keeps any existing config, keys and Wi-Fi copy. Then edit
+`/opt/system_init.sh` that is not ours, and keeps any existing config, keys and Wi-Fi copy. If the package contains dropbear
+and the device has no SSH host key yet, it creates one now and prints `host key Fingerprint: SHA256:...`: note it and
+compare it at your first SSH login. If you already made your own root password (optional step 1 below), you can let the
+installer enforce it: copy the hash line to `/tmp/m1/payload/musca/ssh/root.hash` (`umask 077` first, owned by root, mode
+0600) and run `sh install.sh --require-root-hash`; it refuses, before writing anything, unless that hash (or one already on
+`/opt/musca/ssh/root.hash`, which is kept) passes the same check as the hook. Then edit
 `/opt/musca/muscad/config.toml` (copy it first with `cp -p`; a typo makes `muscad` refuse to start; the stock system has busybox
 `vi`, and for appending `cat >> file <<'EOF'` works; both keep the file mode `0600`, which a copy-and-replace may not): set `mqtt.host` (and `mqtt.user`/`mqtt.pass`), your `tz`, and review the rest in the
 [configuration reference](configuration.md). Leave `[feed]` off for the first boots.
@@ -169,14 +181,30 @@ you to stock.
 
 ### 6. Optional steps, each separately
 
-1. **SSH key-only and telnet off.** First prove a key login works over Wi-Fi and survives a reboot; then
-   `musca-harden off` from the SSH session turns telnet off at the next boot. Keep the UART path ready. The helper can
-   also rotate the well-known vendor root password at every boot from a hash file you create yourself (`$6$`, mode 0600).
-2. **Remote feeding.** Set `feed.dry_run = true` and `feed.enabled = true` first and press a button in HA; the frame is
+1. **Your own root password.** Replace the well-known vendor root password, which every stock fallback would otherwise
+   open telnet with. On your computer, in the repository:
+   `python3 -I tools/installer/rootpw.py generate --pw-file <private dir>/root.pw --hash-out <private dir>/root.hash`
+   writes a random 24-character password and its `$6$` hash, both mode 0600, and never overwrites an existing file (use a
+   directory outside the repository that only you can write to). Copy the hash to the device as
+   `/opt/musca/ssh/root.hash` (owned by root, mode 0600), for example
+   `ssh root@<feeder> 'umask 077; cat > /opt/musca/ssh/root.hash' < <private dir>/root.hash` (without SSH yet: paste the
+   one line from a telnet or UART shell, `umask 077; echo '<the hash line>' > /opt/musca/ssh/root.hash`; the hash of a
+   24-character random password is safe to type over telnet, the password itself is not), and reboot. `hook.log` then says
+   `root password rotated`. Keep the password file; `tools/device/recover-fallback.sh --pw-file` uses it. Back: remove
+   `root.hash` and reboot.
+2. **SSH key-only and telnet off.** First prove a key login works over Wi-Fi and survives a reboot (compare the host key
+   fingerprint with `tools/device/check-m-post.sh`, which prints it); then `musca-harden off` from the SSH session turns
+   telnet off at the next boot. Or, opt-in, `musca-harden auto` from the SSH session: telnet goes off at every boot whose
+   keys, dropbear and SSH port had a key login, and comes back by itself after a change (new key file, update) until you
+   log in with a key again (`musca-harden status` shows why it is on or off). Without SSH, three power cuts in a row
+   (each within the first 5 minutes) bring the stock fallback with telnet and your root password; there remove
+   `/opt/musca/ssh/telnet-auto` or put a new key into `authorized_keys`, then `rm /opt/musca/state/boots` and reboot. Keep the UART path ready. While telnet is still on, you can limit it to your admin
+   computer with the opt-in firewall (`FW_LAN4`, see [SECURITY.md](security.md#hardening-checklist-for-users)).
+3. **Remote feeding.** Set `feed.dry_run = true` and `feed.enabled = true` first and press a button in HA; the frame is
    logged and not sent. Then set `dry_run = false`, feed one portion, and watch `mcu tx`/`mcu rx` in the log. Restart
    `muscad` after each change (`kill $(pidof muscad)`). Restart at most three times in ten minutes: a fifth restart within
    ten minutes makes the hook fall back to stock (fix the cause, then reboot once).
-3. **Block the vendor cloud** at your router or firewall for the device's address. Musca never contacts it, but the
+4. **Block the vendor cloud** at your router or firewall for the device's address. Musca never contacts it, but the
    stock fallback would.
 
 ### Uninstall

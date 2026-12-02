@@ -10,7 +10,7 @@ This page is a plain-language summary for users and contributors. It is not lega
 | `br2-musca/` (Buildroot external tree) | GPL-2.0-or-later |
 | U-Boot patches in `tools/build/patches/uboot/` | GPL-2.0-or-later, same as U-Boot |
 | Linux kernel patches in `tools/build/patches/kernel/` | GPL-2.0-only, same as the Linux kernel |
-| Third-party code in the M1 package (dropbear, musl, Rust crates, the Wi-Fi driver module built from Realtek's GPL source) | their own licences; texts ship in the package (`THIRD_PARTY.md`, `LICENSES/`) |
+| Third-party code in the M1 package (dropbear, musl, Rust crates, the Wi-Fi driver module built from Realtek's GPL source) | their own licences; texts ship in the package (`THIRD_PARTY.md`, `LICENSES/`); from m37 the `musca-m1.tar` also carries `LICENSE`, `NOTICE` and `LICENSES/` as metadata (not installed on the device) |
 
 The full table, including parts whose status is still under review, is in [LICENSING.md](licensing.md). The device
 tree in `tools/build/dts/` is derived from a vendor file and is not part of the public tree until its status is cleared.

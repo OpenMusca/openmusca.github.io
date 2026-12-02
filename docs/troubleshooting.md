@@ -51,15 +51,38 @@ When in doubt: hand-feed first, debug afterwards.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Nothing answers right after a reboot | `muscad` starts before Wi-Fi/DHCP and retries the bind every 5 s | Wait a minute; the UI comes back by itself while the feeder keeps its address. Check the log for `web: listening on` |
+| Nothing answers right after a reboot | `muscad` starts before Wi-Fi/DHCP and retries the bind every 5 s | Wait a minute; the UI comes back by itself while the feeder keeps its address. Check the log for `web: http on` / `web: https on` (`web: listening on` with `[web.tls] enabled = false`) |
+| Browser: "connection not private" / certificate warning on `https://<device-ip>/` | The certificate is self-signed (by design); a changed address or a first visit shows it | Compare the fingerprint with the install output, `muscad --web-tls-info` or the log line `web: https on ...`, then accept for this address (see [web-ui.md](web-ui.md#https)). A warning that comes back without a change on the device means a different certificate: do not accept it until the fingerprints match |
+| "Connection refused" on port 443 right after a boot, but `http://<device-ip>:8080/` redirects | HTTPS starts after the kernel has enough randomness, up to about 60 s after boot | Wait a minute and retry; the log shows `web: https on ...` when it is up |
+| The plain `http://<device-ip>:8080/` redirect goes nowhere or the browser cannot open 443 | The firewall rules were not regenerated, or `[web.tls] port` differs from what the browser uses | `musca-firewall` regenerates from the config (443 or `[web.tls] port` next to the plain port); open `https://<device-ip>[:<port>]/` |
+| A reverse proxy shows `403` "HTTPS is on: point the reverse proxy at https://..." | The proxy talks plain HTTP to port 8080 (it worked before the update) | Repoint the proxy to `https://<device-ip>:443`, set `public_origin` to its `https://` name, or opt out with `[web.tls]` `enabled = false` (see [web-ui.md](web-ui.md#https)) |
+| Web UI off after the update, log says `[web] invalid` and names `public_origin` | An explicit `[web.tls]` table together with an `http://...` `public_origin` | Set `public_origin = ""` (or an `https://` URL), restart `muscad` |
+| Log warns `public_origin "http://..." is ignored while HTTPS is on` | `public_origin` still holds the old `http://` address (no `[web.tls]` table) | Set `public_origin = ""` in `config.toml` and delete the value in the settings overlay `config.web.toml` if it is there; restart `muscad` |
+| Locked out over HTTPS (wrong or lost certificate, browser refuses) | A certificate problem you cannot click through | Over SSH: `muscad --config /opt/musca/muscad/config.toml --web-tls-reset` (removes imported certificates and trials, keeps the self-signed one) and restart `muscad`; or opt out: `[web.tls]` `enabled = false` in `config.toml`, restart `muscad`, use `http://<device-ip>:8080/` |
 | Worked before, not now | DHCP gave the feeder a new address; the listener keeps retrying the old one forever and `public_origin` no longer matches | Add a DHCP reservation, set `bind`/`public_origin` to the new address (re-enable, see [web-ui.md](web-ui.md#enable)), restart `muscad` |
-| Page loads, login gives 403 | You used a hostname URL; only the exact `public_origin` is accepted | Open `http://<device-ip>:8080/` exactly as configured |
+| Page loads, login gives 403 | A `public_origin` is set and you used a different URL; only the exact `public_origin` is accepted | Open that URL exactly (`https://<device-ip>/` or the proxy name), or set `public_origin = ""` |
 | Login gives 429 | 5 wrong passwords: all logins locked for 60 s | Wait a minute |
 | "Connection refused" | `[web] enabled = false`, wrong port, bad or empty `password_hash` | Fix `[web]`; the log says why the listener stayed closed; restart `muscad` |
-| Port 8080 in use | Another listener on the port | Choose another `port` and set `public_origin` to match |
+| Port 8080 (or 443) in use | Another listener on the port | Choose another `[web] port` (or `[web.tls] port`); with a set `public_origin` keep its port in step |
 | UI off, log says `config.web.toml ... the web UI stays OFF` | The settings overlay saved by the UI is broken (hand-edited, truncated) and changed a login-related value; falling back to `config.toml` could bring back an older setting, so the UI stays off (since m30) | Fix or delete `config.web.toml` next to `config.toml`, restart `muscad` (see [web-ui.md](web-ui.md)) |
 
 Feeding is never affected by the web UI failing. See [web-ui.md](web-ui.md).
+
+## Home Assistant shows the feeder online, but the web UI, SSH and ping do not reach it
+
+The feeder is still on Wi-Fi and MQTT keeps working, but it has stopped receiving broadcast traffic (the part of
+networking that finds devices on the LAN), so other devices cannot find it. This was seen with one router every 72 hours;
+each time the Wi-Fi driver (Realtek) had just reported a channel switch by the router, so the most likely cause is a channel or
+channel-width change that the driver does not recover from (not yet confirmed). So far only a power-cycle fixed it. Feeding is not affected: the feeder's controller feeds on its own schedule.
+
+1. Fix the router's 2.4 GHz channel and set the channel width to 20 MHz; switch off automatic channel selection and
+   channel optimisation (some routers do this on a timer, often at night).
+2. Until then, power-cycle the feeder (unplug, wait 10 s, plug in). It joins Wi-Fi again and the web UI and SSH come back.
+3. To help find the cause, before the power-cycle note the time, check whether another phone or laptop on the same Wi-Fi can
+   ping the feeder, and look at your router's log for a channel change at that time. After the restart, share the supervisor
+   log with the same time frame (see [asking for help](#asking-for-help)).
+
+An automatic recovery without a power-cycle is being worked on.
 
 ## Asking for help
 

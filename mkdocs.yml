@@ -3,7 +3,7 @@ site_description: Open-source local firmware for the PETKIT P592 pet feeder (exp
 site_url: https://openmusca.github.io/
 repo_url: https://github.com/OpenMusca/musca
 repo_name: OpenMusca/musca (source release coming soon)
-copyright: Unofficial community project, not affiliated with or endorsed by PETKIT. Text and site content under the MIT licence (see the Licence page). Logo based on "Fly" by Delapouite (game-icons.net), CC BY 3.0, modified.
+copyright: Unofficial community project, not affiliated with or endorsed by PETKIT. Text and site content under the MIT licence (see the Licence page). Logo based on &quot;<a href="https://game-icons.net/1x1/delapouite/fly.html">Fly</a>&quot; by Delapouite (game-icons.net), <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, modified.
 use_directory_urls: true
 strict: true
 

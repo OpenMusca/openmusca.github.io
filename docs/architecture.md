@@ -49,6 +49,7 @@ and only then tested in slot B with slot A as the fallback.
 | all three combined | built; review pending |
 | Linux 6.12 LTS with our device tree and drivers | compile-tested; NAND bring-up on the device step by step |
 | 4.19.x CIP (longer-term-support patches) | builds, not yet booted on a device |
+| + NPU device-tree node and a 32 MiB reserved memory pool, open NPU driver as a module | device-tested on the development device (test jobs bit-exact); experimental, not in release builds |
 
 Drivers written for these steps are kept in upstream style; drafts for mainline submission (platform, watchdog, audio,
 GC2083 sensor, clock/reset controller) are prepared but not sent.
@@ -78,12 +79,29 @@ Two static armv7 (musl) binaries, built reproducibly in a pinned Docker image. D
 |---|---|
 | `musca-core` | config, scheduler, MQTT with retained availability and last will, Home Assistant discovery, clock/NTP handling, device id |
 | `musca-p592` | the P592: MCU framing and CRC, UART link, feed with safety limits, LED, decoding, HA entity table |
-| `musca-camera` | stub (planned) |
+| `musca-camera` | snapshot runner and day/night control for an external capture command (experimental; compiled into every build, inert without a `[camera]` section); streaming is a stub |
 | `musca` | the binaries `muscad` and `supervisor` |
 
 `supervisor` pets `/dev/watchdog` and respawns `muscad`; it keeps a bounded crash log (last words, signal sender,
 process list) on flash. `muscad` is the only process that opens the MCU serial port; the MCU feeds on its own
 schedule whether or not `muscad` runs. Details of the topics and entities: [Home Assistant](home-assistant.md).
+
+### Camera (experimental, no image yet)
+
+The vendor camera stack (ISP, encoder, kernel modules) is not used. The chosen path is: sensor raw frames into DRAM by our
+own capture driver, then a software ISP and JPEG encoder on the CPU (`musca-cam`), started by `muscad` as a child process
+and published as a snapshot over MQTT. Today the sensor and the MIPI link run in a test-only kernel module, but no raw frame
+reaches DRAM yet, so this path produces no image. Sensor and link bring-up and the capture-DMA safety steps are done; the rest is in development. The snapshot plumbing in `muscad` is off by default
+([configuration](configuration.md#camera)).
+
+### NPU and cat detection (experimental, not in release builds)
+
+An open-source NPU driver, ported to our 4.19 kernel and hardened, passed the device test ladder (steps 0 to 10) on the
+development device with bit-exact results. The driver module is not part of any release package and is not loaded by default
+(`NPU_LOAD=0`). The NPU is an optional backend: `muscad` can run a detection child on each snapshot (`[detect]`, off by
+default). It uses the CPU by default and the NPU only when the owner sets `backend = npu` or `auto` and the module is loaded;
+detection never gates or triggers a feed. It needs camera snapshots, which do not exist yet, so nothing is detected on a real
+device today. Musca ships no detection model ([bring your own](https://github.com/OpenMusca/musca/blob/main/docs/detection-models.md)).
 
 ### Own userland (planned)
 

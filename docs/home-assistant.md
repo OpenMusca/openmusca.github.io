@@ -21,15 +21,19 @@ MAC as `p592_<hex>`).
 | `musca/<id>/state/feed_result` | device to broker | no | JSON, raw result of the last feed (diagnostic) |
 | `musca/<id>/state/feed_request` | device to broker | no | JSON `{"id", "status", "h1", "h2"}`: `sent`, `dry_run`, `accepted`, `refused` with a reason |
 | `musca/<id>/state/led` | device to broker | yes | JSON LED target, MCU echo and manual override (only with `led.enabled`) |
+| `musca/<id>/state/diag/boot` | device to broker | yes | JSON `{"reason", "raw", "slot", "kernel_release", "boots", "ota_restored"}`, published once at start (only with `mcu.diag`) |
 | `musca/<id>/state/diag/system` | device to broker | yes | JSON `{"version", "slot", "kernel_build"}`, published once at start (only with `mcu.diag`) |
 | `musca/<id>/state/diag/host` | device to broker | yes | JSON `{"synced", "uptime_s", "rssi_dbm"}`; on a change of `synced`, otherwise every 5 minutes |
 | `musca/<id>/state/diag/mcu_clock` | device to broker | yes | JSON `{"offset_s"}`, MCU clock minus host clock; on each MCU clock report if it changed or 5 minutes passed |
 | `musca/<id>/state/diag/feed_today` | device to broker | yes | JSON `{"portions", "limit"}`: remote-feed portions counted against today's cap, and the cap |
 | `musca/<id>/state/diag/stats` | device to broker | yes | JSON system and Wi-Fi statistics, sampled every minute, published on a coarse change or every 5 minutes |
+| `musca/<id>/state/diag/group_rx` | device to broker | yes | JSON `{"state": "unarmed"|"ok"|"dead", "problem", "silent_s", "requests", "recoveries", "heal", "last_step"}`; on a state change and every 5 minutes (only with `mcu.diag` and `mcu.group_rx_watch`) |
 | `musca/<id>/state/diag/last_feed` | device to broker | yes | JSON `{"result", "h1", "h2", "manual", "time"}` after every `event/feed` |
 | `musca/<id>/state/sound` | device to broker | yes | JSON `{"select", "volume", "last"}` (only with `sound.enabled`); `last` is `none`, `playing`, `idle`, `busy`, `rate_limited`, `muted` or `error` |
 | `musca/<id>/state/mic` | device to broker | no | JSON `{"dbfs", "peak_dbfs"[, "spl_est"]}` (only with `mic.enabled`) |
-| `musca/<id>/event/button_1`, `button_2` | device to broker | no | JSON `{"event_type": "press" \| "long_press" \| "release"}` |
+| `musca/<id>/camera/snapshot` | device to broker | `camera.retain` (default no); periodic images never | JPEG bytes of the last snapshot (only with `camera.enabled`); with `camera.retain = false` one empty retained message after the first connect clears an old image, see [Camera snapshot](#camera-snapshot-optional) |
+| `musca/<id>/state/snapshot` | device to broker | yes | JSON snapshot status (only with `camera.enabled`), see [Camera snapshot](#camera-snapshot-optional) |
+| `musca/<id>/event/button_1`, `button_2` | device to broker | no | JSON `{"event_type": "press" \| "long_press" \| "release" \| "click" \| "double_click"}` (`click` / `double_click` are the MCU's own summaries of short taps; informational, the raw press/release frames of such taps can be incomplete) |
 | `musca/<id>/event/button_3` | device to broker | no | same as above, plus `{"event_type": "raw", "raw": "01"}` for a payload byte whose meaning is not known (see below) |
 | `musca/<id>/state/power` | device to broker | yes | JSON `{"battery_mode", "dc_mv", "battery_mv", "battery_reading_valid", "battery_raw", "power_on_source", "tentative"}`; unknown values are `null` (only with `mcu.diag`, see [MCU power](#mcu-power-diagnostic-tentative)) |
 | `musca/<id>/event/mcu_power` | device to broker | no | JSON `{"event_type": "power_on", "source": N}` or `{"event_type": "prepare_sleep"}`; at most one per second per type (only with `mcu.diag`) |
@@ -46,7 +50,7 @@ command topics again on reconnect, so feeding works again without restarting it.
 
 | Entity | Platform | Needs | Notes |
 |---|---|---|---|
-| Button 1, Button 2 | event | always | the two hopper buttons (a long press of about 2 s makes the MCU feed on its own) |
+| Button 1, Button 2 | event | always | the two hopper buttons (also `click` / `double_click` summaries; a long press of about 2 s makes the MCU feed on its own) |
 | Button 3 | event | always | the third button, next to the LED. Musca only reports it; no button press via Musca dispenses food. What a long press of button 3 does on the MCU side is not verified |
 | Hopper 1 motor, Hopper 2 motor | binary sensor (running) | always | tentative decoding of the MCU motor message |
 | Hopper 1 food low, Hopper 2 food low | binary sensor (problem) | always | tentative: `ON` = the MCU reports "food lack" for that hopper; unknown until the first MCU status message; attributes `raw` (the two raw bytes) and `tentative`. See below |
@@ -59,6 +63,12 @@ command topics again on reconnect, so feeding works again without restarting it.
 | Play call sound | button | `sound.enabled`, speaker present | plays the selected clip once |
 | Call sound | select (config) | same | `call`, `chime`, `beep` |
 | Speaker volume | number 0 to 100 %, step 5 (config) | same | scales the clips; 0 = mute |
+| Take snapshot | button | `camera.enabled` | asks for one JPEG snapshot, see [Camera snapshot](#camera-snapshot-optional) |
+| Snapshot | image | `camera.enabled` | the last JPEG snapshot |
+| Snapshot status | sensor (diagnostic) | `camera.enabled` | `idle`, `capturing`, `ok`, `error` or `timeout`; details as attributes |
+| Cat present | binary sensor (occupancy) | `detect.enabled` | a cat was seen in the last checked snapshot, see [Cat detection](#cat-detection-optional) |
+| Detection status | sensor (diagnostic) | `detect.enabled` | result of the last cat detection on a snapshot, see [Cat detection](#cat-detection-optional) |
+| NPU state | sensor (diagnostic) | `detect.enabled`, `detect.backend` `npu` or `auto` | `ready`, `unavailable`, `backoff`, `disabled_runtime` or `model_error` |
 | Sound level, Sound peak | sensors (dBFS; peak is diagnostic) | `mic.enabled`, microphone present | see [Microphone level](#microphone-level-optional) |
 | Status LED | select (config) | `led.enabled` | `auto`, `off`, `online`, `offline`, `update` |
 | Status LED mode (MCU) | sensor (diagnostic) | `led.enabled` | the mode the MCU reports back |
@@ -69,16 +79,22 @@ With `mcu.diag = true` (the default) these read-only entities are announced as w
 Nothing here sends a frame to the MCU: the values come from what `muscad` already knows plus a few `/proc` reads (boot
 slot and kernel build once at start, uptime and Wi-Fi signal at most every 5 minutes). Set `mcu.diag = false` to drop
 them. The ones marked "off" are created disabled; enable them in the entity settings in HA.
+HA keeps the enabled state of an entity it already knows: if "MCU clock offset" was created disabled by an older
+release, enable it once by hand.
 
 | Entity | Platform | Default | Source |
 |---|---|---|---|
 | Host time synced | binary sensor | on | the NTP verdict (kernel flag plus the ntpd stamp file); unknown until a verdict exists |
-| MCU clock offset | sensor, seconds | off | MCU clock report minus host clock; unknown while the host clock is not valid |
+| MCU clock offset | sensor, seconds | on | MCU clock report minus host clock; unknown while the host clock is not valid |
+| LAN RX packets | sensor | on | packets per minute received on `wlan0` (`/sys/class/net/wlan0/statistics/rx_packets`), averaged over the one-minute sampling interval; unknown for the first sample and after a counter reset. Healthy is about 400, an access-point channel switch can leave it near 7. Topic `state/diag/stats` field `wlan_rx_pkts_min` |
+| LAN RX low | binary_sensor (problem) | on | on when that rate was below `mcu.lan_rx_low_per_min` (default 40) for `mcu.lan_rx_low_samples` (default 3) consecutive samples: unicast (MQTT) may still work while group-addressed receive is dead and the device later drops off the LAN. Unknown until the first rate. Field `lan_rx_low`. The Wi-Fi association state (`wpa_state`) is not published: it would need a wpa_supplicant control-socket client |
+| Boot reason | sensor | on | why this boot happened: `power_on`, `warm_reset`, `unplanned_reset` or `unknown`. Read only from `boot_reason=0x..` on `/proc/cmdline`, the hook's `state/slotlog`, this boot's lines of `state/log/hook.log` and `state/boots`; each file is read up to 64 KiB. `0x00` is `power_on` (also an MCU-driven reset). `0x04` (wdt0) is `warm_reset` only when a `pre-reboot` line of the hook right before this boot proves a planned reboot, otherwise `unplanned_reset`: a real watchdog, a kernel panic and a manual `reboot` over ssh look the same. Anything else, including `0x01`, is `unknown` (the `0x01` software-reset meaning is not verified on the device; the boot loader encodes only the digits 0-9 and 0x10, so combinations may print wrong digits). Attributes `raw`, `slot`, `kernel_release`, `boots` and `ota_restored`. `boots` counts boots since the last stable muscad, this one included, and is `null` after a muscad restart once the boot is stable (the hook has deleted the counter). `ota_restored` is `true` when this boot's hook lines show an OTA restore, `false` when they show none and `null` when the lines cannot be tied to this boot. The hook writes a `boot start id=<kernel boot_id>` line at its start and the lines after the last marker of the current boot id (in `hook.log.1` and `hook.log`) are exact; only a boot from before this hook version has no marker and falls back to a heuristic over uptime stamps; it never changes `reason`. A stock fallback boot runs no muscad. Topic `state/diag/boot` (retained, once) |
 | Boot slot | sensor | on | `A` or `B` from `kernel=a`/`kernel=b` on `/proc/cmdline`, `unknown` otherwise |
 | Kernel build | sensor | off | `uname -v` (`/proc/sys/kernel/version`) |
 | muscad version | sensor | on | the running binary |
 | Host uptime | sensor, seconds | off | `/proc/uptime` |
 | Wi-Fi signal | sensor, dBm | off | signal level from `/proc/net/wireless`; unknown when the driver does not report one |
+| Wi-Fi group RX lost | binary sensor, problem | on | `on` when broadcast/multicast frames stopped arriving while the link is up and unicast works (`state/diag/group_rx`, attributes: `state`, `silent_s`, `requests`, `recoveries`, `last_step`). Needs `mcu.group_rx_watch`; stays unknown without it |
 | Last feed | sensor | on | result of the last `event/feed` (`fed`, `jammed`, `skipped`, `refused`), with `h1`, `h2`, `manual` as attributes |
 | Last feed time | sensor, timestamp | on | host time of that event; unknown while the host clock is not plausible (before 2026) |
 | Remote feeds today | sensor, portions | on | portions fed remotely (HA, MQTT) today, counted against `feed.max_portions_per_day`; the cap is an attribute. Persistent: kept across restarts and reboots. Needs no `feed.enabled` to be announced |
@@ -149,6 +165,64 @@ and peak, in dBFS (relative to digital full scale, not dB SPL; set `mic.spl_offs
 get an estimated dB SPL). Privacy: no audio is stored or sent anywhere, only these numbers leave the device, and the
 sensors become unavailable if no new value arrives for three intervals.
 
+### Camera snapshot (optional)
+
+Off by default (`[camera] enabled = false`): then nothing is announced, nothing is published and no capture runs. The
+camera is not a supported feature yet ([compatibility](compatibility.md)). Enabled, the button "Take snapshot" (or
+`PRESS` on `cmd/snapshot`) asks for one JPEG; with `camera.interval_s` (300 to 86400 seconds) a snapshot is also taken
+periodically. The image goes to the `image` entity "Snapshot" (topic `camera/snapshot`, JPEG, no stream). It is
+retained only with `camera.retain = true`, and only for a button press ([privacy](privacy.md#optional-sensors)).
+
+The retained status topic `state/snapshot` (sensor "Snapshot status", JSON attributes) carries:
+
+| Field | Meaning |
+|---|---|
+| `status` | `idle`, `capturing`, `ok`, `error` or `timeout` |
+| `error` | the reason of the last `error`/`timeout` (for example the capture program's exit status and first stderr bytes, `too_large`, `bad_jpeg`), else `null` |
+| `last_ok` | Unix time of the last good snapshot |
+| `bytes`, `width`, `height`, `duration_ms` | size and capture time of the last good snapshot |
+| `ok_count`, `fail_count` | counters since muscad started |
+| `rejected` | the last refused request, or `null` after a request that started: `busy` (a capture runs), `rate_limited` (within `camera.min_interval_s`), `meal_window` (near a meal), `clock_untrusted` (the clock is not proven synced, so meal times cannot be checked), `low_memory` (too little free memory) |
+| `trigger` | what asked for the last started or refused request: `button` or `periodic`; `null` before the first. An `ok`, `error` or `timeout` status carries the trigger of the capture that ran, not of a press refused meanwhile |
+
+A refused request starts no capture. Refusal statuses are published at most once per second (the last refusal is always the one shown). A periodic snapshot that is refused is skipped (the next one comes a full interval
+later); one skipped because a capture runs or because of the rate limit leaves the status unchanged. The meal and clock
+rules are in [`[camera.meal_guard]`](configuration.md#camerameal_guard). Anyone who may publish to `cmd/snapshot` can take
+a photo: restrict it with the broker access list ([securing MQTT](#securing-mqtt)).
+
+### Cat detection (optional)
+
+Off by default (`[detect] enabled = false`, needs the camera). Enabled, each good snapshot is checked for cats by a separate
+detector program, on the CPU or, as a lab feature, on the NPU ([`[detect]`](configuration.md#detect)). The image is not
+stored. The result goes to `state/detect` (JSON, **not retained**: the sensors show "unknown" after a restart until the next
+detection), the attributes of the sensor "Detection status":
+
+| Field | Meaning |
+|---|---|
+| `status` | `ok` (a cat was seen), `no_cat`, `error`, `timeout`, `rejected` (`low_memory`), `model_error` or `npu_unavailable` |
+| `cat`, `score`, `cats`, `boxes`, `dogs`, `dog_score` | what the detector reported (boxes in pixels of the snapshot), else `null` |
+| `ms`, `load_ms`, `npu_ms`, `copy_ms`, `duration_ms`, `model` | timings and the model name (`npu_ms`/`copy_ms` only on the NPU) |
+| `backend`, `mode` | what ran (`cpu`/`npu`) and the configured backend (`cpu`/`npu`/`auto`) |
+| `npu_state`, `npu_reason`, `npu_failures`, `kind` | NPU state, why it is not used, failures since muscad started, the kind of the last NPU failure (`load`, `timeout`, `job`, `busy`, `crash`) |
+| `error` | the reason of the last error, else `null` |
+| `ok_count`, `fail_count`, `dropped` | counters since muscad started (`dropped`: frames replaced by a newer one before they were checked) |
+
+**Cat present** (binary sensor, device class occupancy) means "a cat was seen in the last checked snapshot", not live
+presence. A snapshot checked without a cat sets it off. A capture that fails, or a detection that fails or is refused,
+changes nothing: the sensor keeps its value until `expire_after` makes it unavailable. `expire_after` is twice
+`camera.interval_s` with periodic snapshots, else 900 seconds, so without periodic snapshots it is unavailable 15 minutes
+after the last checked press. It is not retained: after a restart of muscad or HA it shows "unknown" (or unavailable) until
+the next detection. Only cats count (score at least `detect.score_min`); dogs are reported only in `state/detect`. Its
+topic `state/cat` carries one JSON message per checked snapshot, also the attributes of the sensor:
+
+| Field | Meaning |
+|---|---|
+| `cat_present` | `true` or `false` |
+| `score`, `cats` | the best cat score and the number of cats |
+| `backend`, `model`, `duration_ms` | what ran (`cpu`/`npu`), the model name and the time of the detection |
+
+Detection never changes feeding. A detection runs only after a snapshot, one at a time, and never at the same time as a capture.
+
 ### Radio and multi-room audio (experimental)
 
 Streaming internet radio, RTP or Snapcast to the feeder speaker is under development and not part of a released
@@ -164,7 +238,8 @@ Button 3 (decoded 20.11.2026 from one device test): a press sends payload `04`, 
 by `01`, which is reported as `raw` with `"raw": "01"`. The meaning of `01` (possibly its release) is not verified, so
 it is not mapped to `release`. Any other single payload byte of button 3 is reported the same way.
 Under the stock firmware a long hold of button 3 starts pairing mode (fast-blinking LED). Musca does not start pairing; what
-the MCU itself does on a long hold is not verified. Until it is: tap button 3 only, do not hold it for more than 3 s, and never
+the MCU itself does on a long hold is not verified. Holding button 3 for about 2 s is the gesture that opens (and, held again, closes) the Wi-Fi setup access point when
+`[wifi_setup] enabled` is set; otherwise it does nothing, and the stock pairing window is not active under Musca. Never
 press it together with a hopper button (that combination enters a factory test mode under the stock firmware). Musca
 publishes such a chord as the "Button chord" event (see above) and does nothing else. In the button 3 entity `01` is
 probably "short press completed" and `02` a gesture not identified yet; both stay `raw`.
@@ -181,6 +256,7 @@ probably "short press completed" and `02` a gesture not identified yet; both sta
 | `cmd/sound_play` | `PRESS` | play the selected clip (needs `sound.enabled`) |
 | `cmd/sound_select` | `call`, `chime`, `beep` | choose the clip |
 | `cmd/sound_volume` | integer 0 to 100 | speaker volume, persisted; 0 = mute |
+| `cmd/snapshot` | `PRESS` | take one camera snapshot (needs `camera.enabled`); anything else is ignored |
 | `cmd/update` | `INSTALL` | planned: start the signed OTA updater; not part of the M1 install |
 
 The feed commands do nothing unless `feed.enabled = true`; a refused request is reported on `event/feed` and
@@ -274,16 +350,16 @@ entities:
 
 `muscad` has no access control of its own: whoever can publish to `musca/<id>/cmd/#` can make the feeder dispense food
 (within the fixed limits in [safety and recovery](safety-recovery.md#feed-safety-limits)), and whoever can write the
-retained discovery or state topics can mislead Home Assistant. MQTT on port 1883 is plain text; `muscad` has no TLS
-support yet. Protect the broker instead:
+retained discovery or state topics can mislead Home Assistant. MQTT on port 1883 is plain text. `muscad` can speak TLS to the broker when `[mqtt.tls]` is configured
+([configuration](configuration.md#mqtttls)); it is off by default. Protect the broker either way:
 
 - No anonymous access. Give Home Assistant and `muscad` separate accounts with strong, unique passwords.
 - Broker ACL, least privilege. The Home Assistant user may write `musca/+/cmd/#` and `homeassistant/status` and read
   `musca/#` and `homeassistant/#`. The `muscad` user may write only `musca/<id>/#` (not `cmd/#`) and
   `homeassistant/device/<id>/config`, and read only `musca/<id>/cmd/#` and `homeassistant/status`. Nothing else.
 - Keep the broker on a trusted segment (isolated VLAN or an IoT network with no route from untrusted hosts). Do not
-  expose port 1883 to the internet. If the broker must be reached across an untrusted link, terminate TLS in front of it
-  and keep the feeder on the plain local listener, since the agent cannot speak TLS.
+  expose port 1883 to the internet. If the broker must be reached across an untrusted link, use a TLS listener and `[mqtt.tls]`
+  on the feeder.
 - Leave `feed.enabled = false` until the ACL is in place, and test a feed with `feed.dry_run = true` first.
 
 Mosquitto example (`acl_file`, replace the user names and `<id>`):

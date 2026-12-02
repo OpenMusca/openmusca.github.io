@@ -42,10 +42,20 @@ All of these are off by default.
 - **Microphone** (`[mic] enabled`): `muscad` measures one second of sound per interval and publishes only two numbers
   (RMS level and peak, in dBFS). No audio is stored or sent anywhere
   ([Home Assistant](home-assistant.md#microphone-level-optional)).
-- **Camera** (`[camera] enabled`): JPEG snapshots are published over MQTT, retained by default (`camera.retain`), so
-  the last image stays on the broker until it is replaced. Set `camera.retain = false` if you do not want that
-  ([configuration](configuration.md#camera)). The camera is not a supported feature yet
-  ([compatibility](compatibility.md)).
+- **Camera** (`[camera] enabled`): a JPEG snapshot is taken only on request (the snapshot button; periodic snapshots
+  only if you set `camera.interval_s`), never near a meal or without a trusted clock, and published over MQTT. Images
+  are not stored on the device; while MQTT is down they are dropped. By default (`camera.retain = false`) the image is
+  not retained on the broker, and periodic images never are. With `camera.retain = true` the last image of a button
+  press stays on the broker until it is replaced. When you switch back to `false`, muscad clears that image: after its
+  first MQTT connect it publishes one empty retained message to the image topic (Home Assistant may log one "invalid
+  image" line for it). With `[camera] enabled = false` nothing is published, so an image left from an earlier
+  `retain = true` run stays on the broker; remove it by hand, for example
+  `mosquitto_pub -r -n -t musca/<id>/camera/snapshot` ([configuration](configuration.md#camera)). Anyone allowed to
+  publish to `musca/<id>/cmd/snapshot` can take a photo: the broker access list is the control. The camera is not a
+  supported feature yet: Musca's own capture path does not deliver an image today, and the vendor camera and cloud
+  video programs are not started ([compatibility](compatibility.md)).
+- **Cat detection / NPU** (`[detect]`, off by default, experimental): runs on the device on a snapshot and publishes only
+  its result to your broker; the image is not stored. It needs the camera, which gives no image yet. No model is shipped.
 - **Speaker** (`[sound]`): plays short built-in tones; nothing is recorded.
 
 ## What stays on the device
